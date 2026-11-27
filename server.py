@@ -133,7 +133,7 @@ def verify_license():
     row = query_one("SELECT * FROM licenses WHERE license_key = ?", (license_key,))
 
     if not row:
-        return jsonify({"success": False, "message": "Invalid license key."}), 404
+        return jsonify({"success": False, "message": "Invalid license key. Contact @whitemanenzo on Discord to purchase."}), 404
 
     # Case 1: First-time redemption (bind HWID and start clock)
     if row["status"] == "unredeemed" or not row["hwid"]:
@@ -165,7 +165,7 @@ def verify_license():
         execute_sql("UPDATE licenses SET status = 'expired' WHERE license_key = ?", (license_key,))
         return jsonify({
             "success": False,
-            "message": f"License expired on {expires_at.strftime('%Y-%m-%d %H:%M UTC')}. Please renew."
+            "message": f"License expired on {expires_at.strftime('%Y-%m-%d %H:%M UTC')}. Contact @whitemanenzo on Discord to renew."
         }), 403
 
     # Case 4: Valid & Active
