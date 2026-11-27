@@ -4,8 +4,8 @@ import json
 import os
 import sys
 
-DEFAULT_SERVER = os.environ.get("LICENSE_SERVER_URL", "http://127.0.0.1:5000")
-DEFAULT_SECRET = os.environ.get("ADMIN_SECRET", "FurySuperSecretAdminKey2026")
+DEFAULT_SERVER = os.environ.get("LICENSE_SERVER_URL", "https://fury-license-server.onrender.com")
+DEFAULT_SECRET = os.environ.get("ADMIN_SECRET", "EnzoSuperSecretAdminKey2026")
 
 def get_headers(secret):
     return {
@@ -80,7 +80,7 @@ def main():
     create_p = subparsers.add_parser("create", help="Create a new license key")
     create_p.add_argument("--days", type=int, default=30, help="Duration in days (e.g. 7, 30, 365)")
     create_p.add_argument("--note", default="Customer", help="Customer name or note")
-    create_p.add_argument("--prefix", default="FURY", help="Key prefix")
+    create_p.add_argument("--prefix", default="ENZO", help="Key prefix")
 
     # list
     subparsers.add_parser("list", help="List all generated licenses")

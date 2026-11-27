@@ -6,7 +6,7 @@ from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
-ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "FurySuperSecretAdminKey2026")
+ADMIN_SECRET = os.environ.get("ADMIN_SECRET", "EnzoSuperSecretAdminKey2026")
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
 # --- DATABASE ADAPTER (Supports both PostgreSQL and SQLite) ---
@@ -102,7 +102,7 @@ else:
 
 init_db()
 
-def generate_key_string(prefix="FURY"):
+def generate_key_string(prefix="ENZO"):
     chars = string.ascii_uppercase + string.digits
     part1 = "".join(secrets.choice(chars) for _ in range(4))
     part2 = "".join(secrets.choice(chars) for _ in range(4))
@@ -114,7 +114,7 @@ def generate_key_string(prefix="FURY"):
 def health():
     return jsonify({
         "status": "online",
-        "service": "Fury License Server",
+        "service": "Enzo License Server",
         "database": "postgresql" if DATABASE_URL else "sqlite"
     }), 200
 
@@ -195,7 +195,7 @@ def admin_create_key():
     data = request.get_json(silent=True) or {}
     duration_days = int(data.get("duration_days", 30))
     note = data.get("note", "Standard customer")
-    prefix = data.get("prefix", "FURY")
+    prefix = data.get("prefix", "ENZO")
 
     license_key = generate_key_string(prefix)
     created_at = datetime.now(timezone.utc).isoformat()
@@ -237,6 +237,6 @@ def admin_reset_hwid():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    print(f"🚀 Fury License Server running on port {port}")
+    print(f"🚀 Enzo License Server running on port {port}")
     print(f"🔑 Admin Secret: {ADMIN_SECRET}")
     app.run(host="0.0.0.0", port=port)
