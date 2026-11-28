@@ -197,7 +197,7 @@ def admin_create_key():
     note = data.get("note", "Standard customer")
     prefix = data.get("prefix", "ENZO")
 
-    license_key = generate_key_string(prefix)
+    license_key = data.get("license_key") or generate_key_string(prefix)
     created_at = datetime.now(timezone.utc).isoformat()
 
     execute_sql(
