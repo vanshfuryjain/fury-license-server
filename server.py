@@ -36,7 +36,11 @@ if DATABASE_URL and (DATABASE_URL.startswith("postgres://") or DATABASE_URL.star
                         hwid TEXT,
                         status TEXT NOT NULL DEFAULT 'unredeemed',
                         note TEXT
-                    )
+                    );
+                    CREATE TABLE IF NOT EXISTS app_config (
+                        config_key TEXT PRIMARY KEY,
+                        config_value TEXT
+                    );
                 """)
             conn.commit()
 
@@ -81,7 +85,13 @@ else:
                     hwid TEXT,
                     status TEXT NOT NULL DEFAULT 'unredeemed',
                     note TEXT
-                )
+                );
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS app_config (
+                    config_key TEXT PRIMARY KEY,
+                    config_value TEXT
+                );
             """)
             conn.commit()
 
@@ -102,6 +112,18 @@ else:
 
 init_db()
 
+# Helper config functions
+def get_config_val(key, default=""):
+    row = query_one("SELECT config_value FROM app_config WHERE config_key = ?", (key,))
+    return row["config_value"] if row and row["config_value"] is not None else default
+
+def set_config_val(key, val):
+    row = query_one("SELECT config_key FROM app_config WHERE config_key = ?", (key,))
+    if row:
+        execute_sql("UPDATE app_config SET config_value = ? WHERE config_key = ?", (str(val), key))
+    else:
+        execute_sql("INSERT INTO app_config (config_key, config_value) VALUES (?, ?)", (key, str(val)))
+
 def generate_key_string(prefix="ENZO"):
     chars = string.ascii_uppercase + string.digits
     part1 = "".join(secrets.choice(chars) for _ in range(4))
@@ -115,7 +137,9 @@ def health():
     return jsonify({
         "status": "online",
         "service": "Enzo License Server",
-        "database": "postgresql" if DATABASE_URL else "sqlite"
+        "database": "postgresql" if DATABASE_URL else "sqlite",
+        "announcement": get_config_val("announcement", ""),
+        "latest_version": get_config_val("latest_version", "2.5")
     }), 200
 
 # ----------------- CLIENT ENDPOINTS -----------------
@@ -135,6 +159,15 @@ def verify_license():
     if not row:
         return jsonify({"success": False, "message": "Invalid license key. Contact @whitemanenzo on Discord to purchase."}), 404
 
+    # Pack broadcast and version info with every response
+    broadcast_data = {
+        "announcement": get_config_val("announcement", ""),
+        "latest_version": get_config_val("latest_version", "2.5"),
+        "update_download_url": get_config_val("update_download_url", "Contact @whitemanenzo on Discord"),
+        "update_changelog": get_config_val("update_changelog", ""),
+        "force_update": get_config_val("force_update", "false").lower() == "true"
+    }
+
     # Case 1: First-time redemption (bind HWID and start clock)
     if row["status"] == "unredeemed" or not row["hwid"]:
         activated_at = now_utc.isoformat()
@@ -144,19 +177,21 @@ def verify_license():
             (hwid, activated_at, expires_at, license_key)
         )
 
-        return jsonify({
+        resp = {
             "success": True,
             "status": "activated",
             "message": f"License successfully activated for {row['duration_days']} days!",
             "expires_at": expires_at,
             "days_left": row["duration_days"]
-        }), 200
+        }
+        resp.update(broadcast_data)
+        return jsonify(resp), 200
 
     # Case 2: Already redeemed - Verify HWID
     if row["hwid"] != hwid:
         return jsonify({
             "success": False,
-            "message": "HWID mismatch. This license key is locked to another computer."
+            "message": "HWID mismatch. This license key is locked to another computer. Contact @whitemanenzo for reset."
         }), 403
 
     # Case 3: Check Expiration
@@ -172,13 +207,15 @@ def verify_license():
     time_left = expires_at - now_utc
     days_left = max(0.0, round(time_left.total_seconds() / 86400, 1))
 
-    return jsonify({
+    resp = {
         "success": True,
         "status": "active",
         "message": "License is active and valid.",
         "expires_at": row["expires_at"],
         "days_left": days_left
-    }), 200
+    }
+    resp.update(broadcast_data)
+    return jsonify(resp), 200
 
 
 # ----------------- ADMIN ENDPOINTS -----------------
@@ -234,6 +271,66 @@ def admin_reset_hwid():
 
     execute_sql("UPDATE licenses SET hwid = NULL WHERE license_key = ?", (license_key,))
     return jsonify({"success": True, "message": f"HWID reset for key {license_key}"}), 200
+
+# Broadcast & Announcement Admin Endpoints
+@app.route("/api/admin/announcement", methods=["POST"])
+def admin_set_announcement():
+    if not verify_admin_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.get_json(silent=True) or {}
+    message = data.get("message", "").strip()
+    set_config_val("announcement", message)
+    return jsonify({"success": True, "message": "Announcement updated!", "announcement": message}), 200
+
+@app.route("/api/admin/clear_announcement", methods=["POST"])
+def admin_clear_announcement():
+    if not verify_admin_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    set_config_val("announcement", "")
+    return jsonify({"success": True, "message": "Announcement cleared!"}), 200
+
+# Version Management Admin Endpoints
+@app.route("/api/admin/set_version", methods=["POST"])
+def admin_set_version():
+    if not verify_admin_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.get_json(silent=True) or {}
+    version = data.get("version", "").strip()
+    download_url = data.get("download_url", "").strip()
+    changelog = data.get("changelog", "").strip()
+    force_update = "true" if data.get("force_update") else "false"
+
+    if version:
+        set_config_val("latest_version", version)
+    if download_url:
+        set_config_val("update_download_url", download_url)
+    if changelog:
+        set_config_val("update_changelog", changelog)
+    set_config_val("force_update", force_update)
+
+    return jsonify({
+        "success": True,
+        "latest_version": get_config_val("latest_version"),
+        "update_download_url": get_config_val("update_download_url"),
+        "update_changelog": get_config_val("update_changelog"),
+        "force_update": force_update == "true"
+    }), 200
+
+@app.route("/api/admin/get_config", methods=["GET"])
+def admin_get_config():
+    if not verify_admin_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+
+    return jsonify({
+        "announcement": get_config_val("announcement", ""),
+        "latest_version": get_config_val("latest_version", "2.5"),
+        "update_download_url": get_config_val("update_download_url", ""),
+        "update_changelog": get_config_val("update_changelog", ""),
+        "force_update": get_config_val("force_update", "false").lower() == "true"
+    }), 200
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
